@@ -36,8 +36,12 @@ This project uses collected data that is used to explore the Issue-Attention cyc
   - `scripts/01_processing/data_processing.R`: This file reads `data/raw/long_IAC.csv`, standardizes column names, reshapes the data from wide to long format, and exports `tidy_publication_counts.rds`
   - `scripts/03_content/exploratory_data_visualization.R`: This file reads `tidy_publication_counts.rds` and builds a plots exported in `results/img/first_plot.png`, `results/img/second_plot.png` and `results/img/third_plot.png`
   - `scripts/03_content/spatial_data_visualization.R`: This file reads `gray_whale_included.rds` and `right_whale_rds` and builds a spatial map exported in `results/img/whale_publication_map.png`,
-- `results`: Contains all output: 
+- `results`: Contains all output: h
   - `results/img/first_plot.png`: plot of total publication across all years for all three whales
   - `results/img/second_plot.png`: plot of total publication per whale species combined across 15 years
   - `results/img/third_plot.png` : plot of annual publication counts by species per year
   - `results/img/whale_publication_map`: spatial map of  distribution of publication location for gray and right whales
+  
+## Final Project
+
+[View Final Report](final_report.html)
