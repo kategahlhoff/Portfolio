@@ -1,0 +1,296 @@
+---
+title: "Media Coverage of Gray, Rice's, and North Atlantic Right Whales"
+subtitle: "Exploring Patterns in News Media Coverage"
+author: "Kate Gahlhoff"
+format:
+  html:
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(EVR628tools)
+library(sf)
+library(rnaturalearth)
+library(ggspatial)
+
+# Load data
+publication_counts <- readRDS("data/processed/tidy_publication_counts.rds")
+gray_whale <- readRDS("data/processed/gray_whale_included.rds")
+right_whale <- readRDS("data/processed/right_whale_included.rds")
+
+# Summary stats for inline code
+pub_counts_rows <- nrow(publication_counts)
+pub_counts_cols <- ncol(publication_counts)
+counts_range <- range(publication_counts$publication_count)
+species <- unique(publication_counts$species)
+n_species <- n_distinct(publication_counts$species)
+
+gray_rows <- nrow(gray_whale)
+gray_cols <- ncol(gray_whale)
+
+right_rows <- nrow(right_whale)
+right_cols <- ncol(right_whale)
+
+# Species-level summaries
+species_totals <- publication_counts |>
+  group_by(species) |>
+  summarize(total_publications = sum(publication_count))
+
+# Peak publication year for each species
+species_peaks <- publication_counts |>
+  group_by(species) |>
+  slice_max(publication_count, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+# Count articles by newspaper for each species
+gray_publications <- gray_whale |>
+  count(Q4, sort = TRUE) |>
+  mutate(species = "Gray whale")
+
+right_publications <- right_whale |>
+  count(Q3...3, sort = TRUE) |>
+  rename(Q4 = Q3...3) |>
+  mutate(species = "North Atlantic right whale",
+         Q4 = if_else(Q4 == "The Wall Street Journal",
+                      "Wall Street Journal", Q4))
+
+# Combine publication counts
+whale_publications <- bind_rows(gray_publications, right_publications)
+
+# Create geographic reference table
+newspaper_locations <- data.frame(
+  Q4 = c("Los Angeles Times",
+         "Vancouver Sun",
+         "Anchorage Daily News",
+         "USA Today",
+         "San Diego Union-Tribune",
+         "New York Times",
+         "Washington Post",
+         "San Francisco Chronicle",
+         "Honolulu Star-Advertiser",
+         "Wall Street Journal",
+         "Boston Globe"),
+  city = c("Los Angeles", "Vancouver", "Anchorage",
+           "McLean", "San Diego", "New York",
+           "Washington", "San Francisco", "Honolulu",
+           "New York", "Boston"),
+  region = c("California", "British Columbia", "Alaska",
+             "Virginia", "California", "New York",
+             "District of Columbia", "California", "Hawaii",
+             "New York", "Massachusetts"),
+  latitude = c(34.0522, 49.2827, 61.2181, 38.9339,
+               32.7157, 40.7128, 38.9072, 37.7749,
+               21.3099, 40.7128, 42.3601),
+  longitude = c(-118.2437, -123.1207, -149.9003,
+                -77.1773, -117.1611, -74.0060,
+                -77.0369, -122.4194, -157.8581,
+                -74.0060, -71.0589)
+)
+
+# Join geographic information
+whale_publications_geo <- whale_publications |>
+  left_join(newspaper_locations, by = "Q4")
+
+# Categorize geographic regions
+#Categorize publication locations into broad geographic regions
+whale_publications_geo <- whale_publications_geo |>
+  mutate(source_region = case_when(
+    region == "British Columbia" ~ "Canada",
+    region == "California" | region == "Alaska" |
+      region == "Hawaii" ~ "Western U.S.",
+    region == "Virginia" | region == "New York" |
+      region == "District of Columbia" |
+      region == "Massachusetts" ~ "Eastern U.S."))
+
+
+# Aggregate article counts by city and species
+whale_cities <- whale_publications_geo |>
+  group_by(species, city, region, source_region,
+           longitude, latitude) |>
+  summarize(total_articles = sum(n), .groups = "drop")
+
+# Convert publication cities into spatial points
+whale_sf <- whale_cities |>
+  st_as_sf(
+    coords = c("longitude", "latitude"),
+    crs = "EPSG:4326"
+  )
+
+# Load North American country boundaries
+north_america <- ne_countries(continent = "North America",
+                              returnclass = "sf")
+```
+
+
+# Introduction
+
+Media and communication play an important role in conservation work. How frequently issues are portrayed, what species or contexts receive attention, and how stakeholders discuss topics are all aspects to consider when discussing conservation outcomes. Recently, communications work has been done that investigates the issue-attention cycles (IAC) of different whale species, including the North Atlantic right whale (*Eubalaena glacialis*; NARW), the gray whale (*Eschrichtius robustus*), and the Rice's whale (*Balaenoptera ricei*) (Reamer & Yeager,2025; Reamer & Rivera, 2025). 
+
+An issue-attention cycle describes the pattern of the rise and fall of public interest in topics portrayed in the media, first introduced by the political scientist, Anthony Downs. There are five distinct stages of the cycle including the pre-problem, alarmed discovery and euphoric enthusiasm, realizing the cost of significant progress, gradual decline of intense public interest, and post-problem stages. Examining these cycles within whale related news media helps to reveal the role of communication in conservation. For example, Reamer & Yeager 2026 found that the Rice's whale, despite being the world's most endangered whale, did not advance through the cycle in news media. 
+
+This report synthesizes collected data from past IAC studies conducted by Dr. Marcus Reamer, colleagues, and myself to examine comparative temporal and spatial patterns in news media coverage across whale species. 
+
+# Objectives
+
+The objective of this report is to explore temporal and spatial patterns in news media coverage of whale species to better understand how media attention varies across species, over time, and by geographic region. Specifically, this report asks:
+
+1. How has news media coverage of gray whales, Rice's whales, and North Atlantic right whales changed over time?
+2. How do the magnitude and timing of media coverage differ among the three whale species?
+3. How does the geographic distribution of news media coverage differ between gray whales and North Atlantic right whales?
+
+These questions are addressed through exploratory data visualization to identify patterns that may inform future comparative issue-attention cycle research.
+
+# Data sources
+
+The data used in this report come from previous issue-attention
+cycle studies conducted by Dr. Marcus Reamer and colleagues.
+
+### Publication count data
+
+The first processed data set, `tidy_publication_counts.rds`, contains
+`r pub_counts_rows` observations and `r pub_counts_cols`
+variables, representing news media coverage of `r n_species`
+whale species. Publication counts range from `r counts_range[1]` to
+`r counts_range[2]` articles per observation.
+
+### Article-level data
+
+The original gray whale and North Atlantic right whale
+datasets contain more detailed information on individual
+news articles.
+
+The `gray_whale_included.rds` dataset contains `r gray_rows` observations
+and `r gray_cols` variables, while the `right_whale_included.rds`
+ dataset contains `r right_rows` observations and
+`r right_cols` variables.
+
+For the purposes of this report, a subset of variables
+from these datasets was used to explore spatial patterns
+in news media coverage.
+
+# Data Processing
+
+The annual publication count dataset was imported from `long_IAC_prelim.csv`, and the first step was standardizing column names. The column containing total publication counts across all three species was removed, as this analysis focuses on species-specific trends in media coverage. The dataset was then restructured from wide to long format, with each observation representing the number of articles published for a given whale species in a given year. The processed dataset was saved as `tidy_publications_counts.rds` to visualize longitudinal trends in media coverage.
+
+For the spatial analysis, the original gray whale and North Atlantic right whale datasets, called `gray_whale_2010_to_2024.csv` and `right_whale_2010_to_2024.csv` were filtered to retain only articles identified for inclusion in their respective IAC studies. Article counts were calculated by newspaper for each species, and publication names and column names were standardized before combining the two datasets. A geographic reference table was created to associate each newspaper with its primary publication city and approximate city-center coordinates. Publication locations were then categorized into three broader geographic regions: Western U.S., Eastern U.S., and Canada. Article counts were aggregated by publication city within each species to account for cities with multiple newspapers. Publication locations were converted to a simple features (sf) object using the WGS84 coordinate reference system (EPSG:4326). Country boundaries for North America were obtained from the rnaturalearth package to provide geographic context for the visualization. Geographic locations represent the approximate primary publication cities of newspapers during the study period, rather than the geographic locations of events discussed in the articles or the distribution of newspaper readership.
+
+# Main Findings
+
+### Temporal Patterns in News Media Coverage
+
+Annual publication counts revealed distinct temporal patterns
+in media coverage among the three whale species (@fig-temporal).
+
+Gray whale coverage generally declined between 2010 and 2016
+before increasing to a peak in 2019. In contrast, North Atlantic
+right whale coverage increased considerably beginning in 2017,
+reaching its highest annual publication count in 2023.
+Rice's whale coverage was first represented in the dataset
+in 2021 and also peaked in 2023.
+These differences highlight the dynamic nature of media attention and demonstrate the importance of examining temporal patterns beyond cumulative publication counts.
+
+### Spatial Patterns in News Media Coverage
+The distribution of sampled news media coverage
+differed between gray whales and North Atlantic right whales
+(@fig-spatial). Gray whale coverage was more geographically
+dispersed, originating from newspapers located along both
+coasts of the United States, as well as in Alaska, Hawaii,
+and western Canada. North Atlantic right whale coverage
+was predominantly concentrated along the eastern United States.
+These geographic patterns broadly align with the respective geographic distributions of the two whale species, suggesting that geographic proximity and regional relevance may play a role in shaping media coverage. However, these patterns are also influenced by the newspapers selected for inclusion in each study.
+
+
+```{r}
+#| label: fig-temporal
+#| fig-cap: "Annual publication counts for gray whales, Rice's whales, and North Atlantic right whales between 2010 and 2025. Each point represents the number of articles published for a given species in a given year."
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(publication_counts,
+       aes(x = year, y = publication_count, color = species)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Temporal Trends in Whale News Media Coverage",
+    x = "Year",
+    y = "Number of Publications",
+    color = "Species"
+  ) +
+  scale_color_discrete(
+    name = "Species",
+    labels = c("Gray whale", "Rice's whale",
+               "North Atlantic right whale")
+  )
+```
+
+
+
+```{r}
+#| label: fig-spatial
+#| fig-cap: "Geographic distribution of sampled news media coverage of gray whales and North Atlantic right whales, 2010–2024. Points represent approximate newspaper publication cities, with point size proportional to the number of articles and color indicating publication region."
+#| fig-width: 12
+#| fig-height: 6
+#| out-width: "100%"
+
+ggplot() +
+  geom_sf(data = north_america,
+          fill = "#BCCBD3",
+          color = "white",
+          linewidth = 0.3) +
+  geom_sf(data = whale_sf,
+          aes(size = total_articles, fill = source_region),
+          shape = 21,
+          color = "gray20",
+          stroke = 0.5,
+          alpha = 0.9) +
+  scale_size_continuous(
+    name = "Number of articles",
+    breaks = c(50, 150, 250)) +
+  scale_fill_manual(
+    name = "Publication region",
+    values = c("Western U.S." = "hotpink",
+               "Eastern U.S." = "darkblue",
+               "Canada" = "orange")) +
+  coord_sf(
+    xlim = c(-165, -60),
+    ylim = c(15, 72)) +
+  scale_x_continuous(
+    breaks = c(-150, -120, -90),
+    expand = c(0, 0)) +
+  scale_y_continuous(expand = c(0, 0)) +
+  facet_wrap(~species) +
+  labs(
+    title = "Where Does Whale News Coverage Originate?",
+    subtitle = "Geographic distribution of sampled news coverage, 2010–2024") +
+  annotation_north_arrow(
+    location = "tr",
+    height = unit(0.5, "cm"),
+    width = unit(0.5, "cm"),
+    pad_x = unit(0.2, "cm"),
+    pad_y = unit(0.2, "cm")) +
+  annotation_scale(location = "tl") +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    legend.text = element_text(size = 10),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#EDF4F7"))
+```
+
+
+
+# References
+
+::: {style="padding-left: 0.5in; text-indent: -0.5in;"}
+
+Reamer, M. B., & Yeager, E. (2025). Discovering the world’s most endangered great whale species did not advance an issue-attention cycle in news media: Implications for Rice’s whale conservation and management. *Ambio*, *55*(4), 975–997. https://doi.org/10.1007/s13280-025-02265-y
+
+Reamer, M., & Rivera, E. (2025). Following the issue-attention cycle of North Atlantic right whale science, conservation, and policy in six US newspapers: 2023 and 2024. *Environmental Research Communications*, *7*(7), 071006. https://doi.org/10.1088/2515-7620/adeeec
